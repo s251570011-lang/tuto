@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sky Dash - Endless Runner</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: grid; place-items: center;
+    background: radial-gradient(circle at top, #263b70, #10172d 65%);
+    font-family: system-ui, Arial, sans-serif; color: #fff;
+  }
+  .wrap { width: min(94vw, 900px); }
+  header { display:flex; justify-content:space-between; align-items:center; gap:12px; margin:0 4px 12px; }
+  h1 { margin:0; font-size:clamp(1.35rem, 4vw, 2rem); letter-spacing:1px; }
+  .pill { background:#ffffff18; border:1px solid #ffffff30; padding:8px 13px; border-radius:999px; font-weight:700; }
+  .game-shell { position:relative; overflow:hidden; border:2px solid #ffffff35; border-radius:22px; box-shadow:0 24px 70px #0008; background:#9de7f5; }
+  canvas { display:block; width:100%; height:auto; touch-action:manipulation; }
+  .overlay {
+    position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    text-align:center; padding:24px; background:#10172d99; backdrop-filter:blur(5px);
+  }
+  .overlay h2 { font-size:clamp(2rem, 7vw, 3.5rem); margin:0 0 8px; text-shadow:0 4px 18px #0008; }
+  .overlay p { max-width:460px; line-height:1.55; margin:5px 0 20px; color:#e7f3ff; }
+  button {
+    border:0; border-radius:999px; padding:13px 27px; font-size:1rem; font-weight:800;
+    color:#15203d; background:#ffd34e; cursor:pointer; box-shadow:0 5px 0 #c18b20;
+  }
+  button:hover { transform:translateY(-1px); filter:brightness(1.06); }
+  .hint { display:flex; flex-wrap:wrap; justify-content:center; gap:10px 20px; color:#d6e4ff; font-size:.92rem; margin:13px 0; }
+  .mobile-controls { display:none; justify-content:center; gap:14px; margin-top:12px; }
+  .mobile-controls button { width:90px; padding:12px; }
+  @media (pointer:coarse) { .mobile-controls { display:flex; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>☁️ SKY DASH</h1>
+    <div class="pill">⭐ Skor: <span id="score">0</span></div>
+    <div class="pill">🏆 Terbaik: <span id="best">0</span></div>
+  </header>
+  <div class="game-shell">
+    <canvas id="game" width="900" height="440" aria-label="Permainan Sky Dash"></canvas>
+    <div class="overlay" id="overlay">
+      <h2 id="overlayTitle">SKY DASH</h2>
+      <p id="overlayText">Lompat melepasi halangan, kumpul bintang dan cuba dapatkan skor tertinggi!</p>
+      <button id="startBtn">MULA BERMAIN</button>
+    </div>
+  </div>
+  <div class="hint">
+    <span>⌨️ Tekan <b>SPACE</b> atau <b>↑</b> untuk lompat</span>
+    <span>📱 Telefon: sentuh skrin atau tekan LOMPAT</span>
+    <span>⭐ Kumpul bintang untuk bonus</span>
+  </div>
+  <div class="mobile-controls"><button id="jumpBtn">⬆ LOMPAT</button></div>
+</div>
+<script>
+(() => {
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  const scoreEl = document.getElementById('score');
+  const bestEl = document.getElementById('best');
+  const overlay = document.getElementById('overlay');
+  const titleEl = document.getElementById('overlayTitle');
+  const textEl = document.getElementById('overlayText');
+  const startBtn = document.getElementById('startBtn');
+  const W = canvas.width, H = canvas.height, groundY = 365;
+  let running = false, frame = 0, score = 0, speed = 5, obstacles = [], stars = [], clouds = [];
+  let best = Number(localStorage.getItem('skyDashBest') || 0);
+  bestEl.textContent = best;
+
+  const player = { x:115, y:groundY-58, w:44, h:58, vy:0, onGround:true };
+  const rand = (a,b) => Math.random()*(b-a)+a;
+
+  function reset() {
+    frame=0; score=0; speed=5; obstacles=[]; stars=[]; clouds=[];
+    player.y=groundY-player.h; player.vy=0; player.onGround=true;
+    scoreEl.textContent='0';
+    for(let i=0;i<5;i++) clouds.push({x:i*220+rand(0,80), y:rand(45,170), s:rand(.65,1.25)});
+  }
+  function start() {
+    reset(); running=true; overlay.style.display='none'; loop();
+  }
+  function endGame() {
+    running=false;
+    if(score>best){ best=score; localStorage.setItem('skyDashBest',best); bestEl.textContent=best; }
+    titleEl.textContent='PERMAINAN TAMAT!';
+    textEl.textContent=`Skor anda: ${score}. ${score>=best ? 'Hebat! Teruskan cabaran anda.' : 'Cuba lagi untuk pecahkan rekod!'}`;
+    startBtn.textContent='MAIN SEMULA';
+    overlay.style.display='flex';
+  }
+  function jump() {
+    if(!running) return;
+    if(player.onGround){ player.vy=-14.5; player.onGround=false; }
+  }
+  function roundedRect(x,y,w,h,r,color) {
+    ctx.fillStyle=color; ctx.beginPath(); ctx.roundRect(x,y,w,h,r); ctx.fill();
+  }
+  function drawBackground() {
+    const sky=ctx.createLinearGradient(0,0,0,H);
+    sky.addColorStop(0,'#78d8f0'); sky.addColorStop(1,'#e0f8ff');
+    ctx.fillStyle=sky; ctx.fillRect(0,0,W,H);
+    // sun
+    ctx.fillStyle='#fff2a6'; ctx.beginPath(); ctx.arc(745,82,38,0,Math.PI*2); ctx.fill();
+    // distant hills
+    ctx.fillStyle='#9ad9bb'; ctx.beginPath(); ctx.moveTo(0,groundY);
+    for(let x=0;x<=W;x+=100) ctx.quadraticCurveTo(x+50,260+Math.sin(x*.018)*24,x+100,groundY);
+    ctx.lineTo(W,H); ctx.lineTo(0,H); ctx.fill();
+    // clouds
+    clouds.forEach(c=>{
+      ctx.fillStyle='#ffffffc9'; const x=c.x, y=c.y, s=c.s;
+      ctx.beginPath(); ctx.arc(x,y,18*s,0,Math.PI*2); ctx.arc(x+20*s,y-10*s,23*s,0,Math.PI*2);
+      ctx.arc(x+43*s,y,17*s,0,Math.PI*2); ctx.fill();
+      if(running) c.x-=speed*.22;
+      if(c.x<-80)c.x=W+rand(20,150);
+    });
+    // ground
+    ctx.fillStyle='#62bd72'; ctx.fillRect(0,groundY,W,H-groundY);
+    ctx.fillStyle='#3b9959'; ctx.fillRect(0,groundY,W,9);
+    ctx.strokeStyle='#ffffff55'; ctx.lineWidth=3; ctx.setLineDash([18,18]);
+    ctx.lineDashOffset=-(frame*speed)%36; ctx.beginPath(); ctx.moveTo(0,groundY+45); ctx.lineTo(W,groundY+45); ctx.stroke(); ctx.setLineDash([]);
+  }
+  function drawPlayer() {
+    const bob=player.onGround && running ? Math.sin(frame*.25)*2 : 0;
+    // shadow
+    ctx.fillStyle='#24513b44'; ctx.beginPath(); ctx.ellipse(player.x+22,groundY+3,27,7,0,0,Math.PI*2); ctx.fill();
+    // body
+    roundedRect(player.x,player.y+bob,player.w,player.h,12,'#ff9f43');
+    roundedRect(player.x+7,player.y+12+bob,30,28,8,'#ffd166');
+    // eye
+    ctx.fillStyle='#26334d'; ctx.beginPath(); ctx.arc(player.x+32,player.y+18+bob,4,0,Math.PI*2); ctx.fill();
+    // scarf
+    ctx.fillStyle='#ef476f'; ctx.beginPath(); ctx.moveTo(player.x+5,player.y+30+bob); ctx.lineTo(player.x-13,player.y+25+bob);
+    ctx.lineTo(player.x+1,player.y+39+bob); ctx.fill();
+    // feet
+    roundedRect(player.x+5,player.y+player.h-5+bob,15,10,5,'#34415f');
+    roundedRect(player.x+26,player.y+player.h-5+bob,15,10,5,'#34415f');
+  }
+  function drawObstacle(o) {
+    if(o.type==='rock') {
+      ctx.fillStyle='#65758c'; ctx.beginPath(); ctx.moveTo(o.x,o.y+o.h); ctx.lineTo(o.x+5,o.y+15);
+      ctx.lineTo(o.x+o.w*.45,o.y); ctx.lineTo(o.x+o.w-3,o.y+10); ctx.lineTo(o.x+o.w,o.y+o.h); ctx.fill();
+      ctx.fillStyle='#91a2b6'; ctx.beginPath(); ctx.ellipse(o.x+o.w*.4,o.y+o.h*.48,6,10,-.5,0,Math.PI*2); ctx.fill();
+    } else {
+      roundedRect(o.x,o.y,o.w,o.h,7,'#d95d62');
+      roundedRect(o.x+5,o.y+8,o.w-10,7,3,'#ff9a8e');
+      ctx.fillStyle='#9e3d4c'; ctx.fillRect(o.x+5,o.y+o.h-9,o.w-10,9);
+    }
+  }
+  function drawStar(s) {
+    ctx.save(); ctx.translate(s.x,s.y); ctx.rotate(frame*.045);
+    ctx.fillStyle='#ffd43b'; ctx.strokeStyle='#f39c12'; ctx.lineWidth=2;
+    ctx.beginPath();
+    for(let i=0;i<10;i++){const r=i%2?7:15, a=-Math.PI/2+i*Math.PI/5; ctx.lineTo(Math.cos(a)*r,Math.sin(a)*r);}
+    ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
+  }
+  function hit(a,b,pad=7) {
+    return a.x+pad < b.x+b.w && a.x+a.w-pad > b.x && a.y+pad < b.y+b.h && a.y+a.h-pad > b.y;
+  }
+  function update() {
+    frame++; score=Math.floor(frame/5); speed=5+Math.min(5,score/180);
+    scoreEl.textContent=score;
+    player.vy+=.72; player.y+=player.vy;
+    if(player.y+player.h>=groundY){player.y=groundY-player.h;player.vy=0;player.onGround=true;}
+    if(frame%Math.max(48,Math.floor(95-speed*4))===0){
+      const tall=Math.random()>.45;
+      const h=tall?rand(34,54):rand(27,38), w=tall?rand(30,42):rand(35,48);
+      obstacles.push({x:W+20,y:groundY-h,w,h,type:tall?'crate':'rock'});
+    }
+    if(frame%105===0) stars.push({x:W+20,y:rand(210,285),w:24,h:24});
+    obstacles.forEach(o=>o.x-=speed);
+    stars.forEach(s=>s.x-=speed);
+    obstacles=obstacles.filter(o=>o.x+o.w>-10);
+    stars=stars.filter(s=>s.x+s.w>-10);
+    for(const o of obstacles) if(hit(player,o,8)){endGame();return;}
+    stars=stars.filter(s=>{
+      if(hit(player,s,3)){score+=25;scoreEl.textContent=score;return false;}
+      return true;
+    });
+  }
+  function draw() {
+    drawBackground();
+    stars.forEach(drawStar);
+    obstacles.forEach(drawObstacle);
+    drawPlayer();
+    ctx.fillStyle='#17324d'; ctx.font='bold 17px system-ui'; ctx.fillText('LARI! LOMPAT! KUMPUL BINTANG!',24,32);
+  }
+  function loop() {
+    if(!running)return;
+    update(); draw();
+    if(running) requestAnimationFrame(loop);
+  }
+  startBtn.addEventListener('click',start);
+  document.getElementById('jumpBtn').addEventListener('click',jump);
+  canvas.addEventListener('pointerdown',jump);
+  window.addEventListener('keydown',e=>{
+    if(e.code==='Space'||e.code==='ArrowUp'){e.preventDefault(); if(!running && overlay.style.display!=='none') start(); else jump();}
+  });
+  reset(); draw();
+})();
+</script>
+</body>
+</html>
